@@ -42,13 +42,30 @@ def _load_dotenv(env_path: Path) -> None:
 
 _load_dotenv(BASE_DIR / ".env")
 
+
+def _get_setting(key: str, default: str = "") -> str:
+    """Read a setting from os.environ, falling back to Streamlit secrets if available."""
+    val = os.environ.get(key)
+    if val is not None and str(val).strip() != "":
+        return str(val)
+    try:
+        import streamlit as st
+
+        secret_val = st.secrets.get(key)
+        if secret_val is not None:
+            return str(secret_val)
+    except Exception:
+        pass
+    return default
+
+
 # ---------------------------------------------------------------------------
 # Authentication & Session Security Settings
 # ---------------------------------------------------------------------------
 SESSION_TTL_HOURS = int(os.environ.get("SESSION_TTL_HOURS", "12"))
 MIN_PASSWORD_LENGTH = 8
-ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "").strip().lower()
-ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
+ADMIN_EMAIL = _get_setting("ADMIN_EMAIL").strip().lower()
+ADMIN_PASSWORD = _get_setting("ADMIN_PASSWORD")
 
 # Make sure essential folders always exist
 DATA_DIR.mkdir(parents=True, exist_ok=True)
