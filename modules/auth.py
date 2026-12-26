@@ -21,7 +21,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 
-from config import DB_PATH, MIN_PASSWORD_LENGTH, SESSION_TTL_HOURS
+from config import ADMIN_EMAIL, ADMIN_PASSWORD, DB_PATH, MIN_PASSWORD_LENGTH, SESSION_TTL_HOURS
 from modules.database import get_connection, init_db
 
 _EMAIL_REGEX = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
@@ -82,6 +82,47 @@ def validate_email(email: str) -> Tuple[bool, str]:
     return True, cleaned
 
 
+def ensure_admin_user(db_path: Path = DB_PATH) -> None:
+    """Ensure only the configured admin email has admin role and valid credentials."""
+    init_db(db_path)
+    admin_email = ADMIN_EMAIL.strip().lower()
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    with closing(get_connection(db_path)) as conn:
+        if not admin_email or not ADMIN_PASSWORD:
+            conn.execute("UPDATE users SET role = 'user' WHERE LOWER(role) = 'admin';")
+            conn.commit()
+            return
+
+        # Demote any other account that might hold the admin role
+        conn.execute(
+            "UPDATE users SET role = 'user' WHERE LOWER(email) != ? AND LOWER(role) = 'admin';",
+            (admin_email,),
+        )
+        row = conn.execute(
+            "SELECT id, password_hash, role FROM users WHERE LOWER(email) = ?;",
+            (admin_email,),
+        ).fetchone()
+
+        if row is None:
+            conn.execute(
+                """
+                INSERT INTO users (full_name, email, password_hash, role, created_at)
+                VALUES (?, ?, ?, 'admin', ?);
+                """,
+                ("Admin", admin_email, hash_password(ADMIN_PASSWORD), now_str),
+            )
+        else:
+            needs_pw_update = not verify_password(ADMIN_PASSWORD, str(row["password_hash"]))
+            if needs_pw_update or str(row["role"]).lower() != "admin":
+                new_hash = hash_password(ADMIN_PASSWORD) if needs_pw_update else str(row["password_hash"])
+                conn.execute(
+                    "UPDATE users SET password_hash = ?, role = 'admin' WHERE id = ?;",
+                    (new_hash, int(row["id"])),
+                )
+        conn.commit()
+
+
 def validate_password(password: str) -> Tuple[bool, str]:
     if not password:
         return False, "Password is required."
@@ -117,6 +158,11 @@ def register_user(
     if not email_ok:
         return {"ok": False, "error": email_or_err}
     email_clean = email_or_err
+    if ADMIN_EMAIL and email_clean == ADMIN_EMAIL.strip().lower():
+        return {
+            "ok": False,
+            "error": "This email is reserved for the system administrator. Please log in instead.",
+        }
 
     pwd_ok, pwd_err = validate_password(password)
     if not pwd_ok:
@@ -163,7 +209,7 @@ def authenticate_user(
     db_path: Path = DB_PATH,
 ) -> Dict[str, object]:
     """Verify login credentials and create a persistent backend session token."""
-    init_db(db_path)
+    ensure_admin_user(db_path)
 
     email_ok, email_or_err = validate_email(email)
     if not email_ok:
@@ -201,6 +247,14 @@ def authenticate_user(
         )
         conn.commit()
 
+    effective_role = (
+        "admin"
+        if ADMIN_EMAIL
+        and str(row["email"]).strip().lower() == ADMIN_EMAIL.strip().lower()
+        and str(row["role"]).lower() == "admin"
+        else "user"
+    )
+
     return {
         "ok": True,
         "session_token": raw_token,
@@ -209,7 +263,7 @@ def authenticate_user(
             "id": int(row["id"]),
             "full_name": str(row["full_name"]),
             "email": str(row["email"]),
-            "role": str(row["role"]),
+            "role": effective_role,
             "created_at": str(row["created_at"]),
             "last_login_at": now_str,
         },
@@ -247,11 +301,19 @@ def validate_session(
             conn.commit()
             return None
 
+    effective_role = (
+        "admin"
+        if ADMIN_EMAIL
+        and str(row["email"]).strip().lower() == ADMIN_EMAIL.strip().lower()
+        and str(row["role"]).lower() == "admin"
+        else "user"
+    )
+
     return {
         "id": int(row["id"]),
         "full_name": str(row["full_name"]),
         "email": str(row["email"]),
-        "role": str(row["role"]),
+        "role": effective_role,
         "created_at": str(row["created_at"]),
         "last_login_at": row["last_login_at"],
         "expires_at": str(row["expires_at"]),

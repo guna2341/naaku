@@ -20,6 +20,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from config import (
+    ADMIN_EMAIL,
     APP_BRAND_NAME,
     APP_TAGLINE,
     CLASS_FAKE,
@@ -889,7 +890,11 @@ USER_ID = int(current_user["id"])
 USER_NAME = str(current_user["full_name"])
 USER_EMAIL = str(current_user["email"])
 USER_ROLE = str(current_user.get("role") or "user").lower()
-IS_ADMIN = USER_ROLE == "admin"
+IS_ADMIN = (
+    bool(ADMIN_EMAIL)
+    and USER_ROLE == "admin"
+    and USER_EMAIL.strip().lower() == ADMIN_EMAIL.strip().lower()
+)
 VISIBLE_NAV_PAGES = (
     NAV_PAGES if IS_ADMIN else [p for p in NAV_PAGES if p != "About Project"]
 )

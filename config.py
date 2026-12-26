@@ -17,18 +17,38 @@ APP_TAGLINE = (
 )
 
 # ---------------------------------------------------------------------------
-# Authentication & Session Security Settings
-# ---------------------------------------------------------------------------
-SESSION_TTL_HOURS = int(os.environ.get("SESSION_TTL_HOURS", "12"))
-MIN_PASSWORD_LENGTH = 8
-
-# ---------------------------------------------------------------------------
-# Project Paths
+# Project Paths & Environment Loading
 # ---------------------------------------------------------------------------
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 MODELS_DIR = BASE_DIR / "models"
 DB_PATH = DATA_DIR / "fakenews.db"
+
+
+def _load_dotenv(env_path: Path) -> None:
+    """Load key=value pairs from .env into os.environ without overriding existing vars."""
+    if not env_path.is_file():
+        return
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key:
+            os.environ.setdefault(key, value)
+
+
+_load_dotenv(BASE_DIR / ".env")
+
+# ---------------------------------------------------------------------------
+# Authentication & Session Security Settings
+# ---------------------------------------------------------------------------
+SESSION_TTL_HOURS = int(os.environ.get("SESSION_TTL_HOURS", "12"))
+MIN_PASSWORD_LENGTH = 8
+ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "").strip().lower()
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
 
 # Make sure essential folders always exist
 DATA_DIR.mkdir(parents=True, exist_ok=True)
